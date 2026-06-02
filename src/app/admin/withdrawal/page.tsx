@@ -154,8 +154,9 @@ export default function AdminWithdrawalsPage() {
 
       toast.error("Withdrawal rejected");
     } catch (err) {
-      toast.error("Failed to reject withdrawal");
-    }
+  console.error("Failed to reject withdrawal:", err);
+  toast.error("Failed to reject withdrawal");
+}
   };
 
   // ✅ Summary counts

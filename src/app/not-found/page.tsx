@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useTheme } from "../../context/ThemeContext";
 import { motion } from "framer-motion";
 import { Button } from "../ui/button";
-import { Moon, Sun } from "lucide-react";
+
 import { useEffect, useState } from "react";
 
 export default function NotFound() {

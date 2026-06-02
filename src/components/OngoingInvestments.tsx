@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { supabase } from "@/lib/createclient";
 import { toast } from "sonner";
@@ -33,8 +33,8 @@ export default function OngoingInvestments() {
   const [confirmModal, setConfirmModal] = useState<Investment | null>(null);
   const [stoppingId, setStoppingId] = useState<string | null>(null);
 
-  // ✅ Fetch user's active & completed investments
-  const fetchInvestments = async () => {
+  // ✅ Wrapped in useCallback so it's stable across renders
+  const fetchInvestments = useCallback(async () => {
     setLoading(true);
     try {
       const {
@@ -47,12 +47,11 @@ export default function OngoingInvestments() {
       }
 
       const { data, error } = await supabase
-  .from("investments")
-  .select("*")
-  .eq("user_id", user.id)
-  .eq("status", "active") // only active investments
-  .order("start_date", { ascending: false });
-
+        .from("investments")
+        .select("*")
+        .eq("user_id", user.id)
+        .eq("status", "active")
+        .order("start_date", { ascending: false });
 
       if (error) throw error;
       setInvestments(data ?? []);
@@ -61,79 +60,76 @@ export default function OngoingInvestments() {
     } finally {
       setLoading(false);
     }
-  };
-  
-  const checkAndCompleteInvestments = async () => {
-  try {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    if (!user) return;
+  }, []); // no external deps — supabase is stable
 
-    // 🔍 Fetch only active investments (fresh data each time)
-    const { data: activeInvestments, error } = await supabase
-      .from("investments")
-      .select("*")
-      .eq("user_id", user.id)
-      .eq("status", "active");
+  // ✅ Wrapped in useCallback, depends on fetchInvestments
+  const checkAndCompleteInvestments = useCallback(async () => {
+    try {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      if (!user) return;
 
-    if (error) throw error;
-    if (!activeInvestments || activeInvestments.length === 0) return;
+      const { data: activeInvestments, error } = await supabase
+        .from("investments")
+        .select("*")
+        .eq("user_id", user.id)
+        .eq("status", "active");
 
-    const now = Date.now();
+      if (error) throw error;
+      if (!activeInvestments || activeInvestments.length === 0) return;
 
-    for (const inv of activeInvestments) {
-      const endTime = new Date(inv.end_date).getTime();
-      if (now >= endTime) {
-        // ✅ Complete the investment logic
-        const { data: userData } = await supabase
-          .from("users")
-          .select("profit_balance")
-          .eq("id", inv.user_id)
-          .single();
+      const now = Date.now();
 
-        const newProfitBalance = (userData?.profit_balance || 0) + inv.profit;
+      for (const inv of activeInvestments) {
+        const endTime = new Date(inv.end_date).getTime();
+        if (now >= endTime) {
+          const { data: userData } = await supabase
+            .from("users")
+            .select("profit_balance")
+            .eq("id", inv.user_id)
+            .single();
 
-        await supabase
-          .from("users")
-          .update({ profit_balance: newProfitBalance })
-          .eq("id", inv.user_id);
+          const newProfitBalance = (userData?.profit_balance || 0) + inv.profit;
 
-        await supabase
-          .from("investments")
-          .update({ status: "completed" })
-          .eq("id", inv.id);
+          await supabase
+            .from("users")
+            .update({ profit_balance: newProfitBalance })
+            .eq("id", inv.user_id);
 
-        toast.success(
-          `✅ ${inv.plan} completed! $${inv.profit} added to your profit balance.`
-        );
+          await supabase
+            .from("investments")
+            .update({ status: "completed" })
+            .eq("id", inv.id);
+
+          toast.success(
+            `✅ ${inv.plan} completed! $${inv.profit} added to your profit balance.`
+          );
+        }
       }
+
+      // ✅ Refresh displayed investments after updates
+      fetchInvestments();
+    } catch (err) {
+      console.error("⚠️ Auto-complete error:", (err as Error).message);
     }
+  }, [fetchInvestments]); // depends on fetchInvestments
 
-    // ✅ Refresh displayed investments after updates
+  // ✅ 1️⃣ Fetch investments once when the component mounts
+  useEffect(() => {
     fetchInvestments();
-  } catch (err) {
-    console.error("⚠️ Auto-complete error:", (err as Error).message);
-  }
-};
-// ✅ 1️⃣ Fetch investments once when the component mounts
-useEffect(() => {
-  fetchInvestments();
-}, []);
+  }, [fetchInvestments]);
 
-// ✅ 2️⃣ Periodically check for completed investments
-useEffect(() => {
-  const interval = setInterval(() => {
+  // ✅ 2️⃣ Periodically check for completed investments
+  useEffect(() => {
+    const interval = setInterval(() => {
+      checkAndCompleteInvestments();
+    }, 60 * 1000);
+
     checkAndCompleteInvestments();
-  }, 60 * 1000);
 
-  // Also run immediately once
-  checkAndCompleteInvestments();
-
-  return () => clearInterval(interval);
-}, []); // <-- notice no "investments" here
-
-
+    return () => clearInterval(interval);
+  }, [checkAndCompleteInvestments]); // ✅ safe to include now
 
   // ✅ Progress bar logic
   const calculateProgress = (start: string, end: string): number => {
@@ -180,7 +176,6 @@ useEffect(() => {
       const userId = user.id;
       const userEmail = user.email ?? "Unknown";
 
-      // 1️⃣ Fetch user balance
       const { data: userData, error: userErr } = await supabase
         .from("users")
         .select("deposit_balance, username")
@@ -191,18 +186,15 @@ useEffect(() => {
       const refundAmount = inv.amount;
       const newBalance = (userData.deposit_balance || 0) + refundAmount;
 
-      // 2️⃣ Update balance
       const { error: updateErr } = await supabase
         .from("users")
         .update({ deposit_balance: newBalance })
         .eq("id", userId);
       if (updateErr) throw new Error(updateErr.message);
 
-      // 3️⃣ Delete investment
       const { error: invErr } = await supabase.from("investments").delete().eq("id", inv.id);
       if (invErr) throw new Error(invErr.message);
 
-      // 4️⃣ Send email notification
       const emailPayload = {
         type: "stopped",
         username: userData.username,
@@ -284,7 +276,6 @@ useEffect(() => {
                   </p>
                   <p className="text-sm text-gray-400">⏳ Ends on: {endDate}</p>
 
-                  {/* Progress Bar */}
                   <div
                     className={`mt-4 h-2 w-full rounded-full overflow-hidden ${
                       isDark ? "bg-gray-800" : "bg-gray-200"
@@ -312,7 +303,6 @@ useEffect(() => {
         )}
       </motion.div>
 
-      {/* ✅ Stop Confirmation Modal */}
       <AnimatePresence>
         {confirmModal && (
           <motion.div

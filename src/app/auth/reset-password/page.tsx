@@ -14,8 +14,7 @@ export default function ResetPassword() {
   const [loading, setLoading] = useState(false);
 
   // ✅ Get the verified email saved after OTP verification
-  const email =
-    typeof window !== "undefined" ? localStorage.getItem("resetEmail") : null;
+  
 
   const handleReset = async (e: React.FormEvent) => {
     e.preventDefault();

@@ -8,7 +8,7 @@ import { toast } from "sonner";
 interface ProfileImageUploadProps {
   userId: string;
   currentImage?: string | null;
-  onUploadComplete?: (url: string) => void;
+  onUploadComplete?: (_url: string) => void;
 }
 
 export default function ProfileImageUpload({

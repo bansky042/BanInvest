@@ -21,7 +21,7 @@ import {
 export async function POST(req: Request) {
   try {
     const body = await req.json();
-    const { type, username, userEmail, amount, plan, profit, duration, ipAddress, location } = body;
+    const { type, username, userEmail, amount, plan, profit, ipAddress, location } = body;
 
     const adminEmail = process.env.ADMIN_EMAIL!;
     if (!type || !userEmail || !username) {
